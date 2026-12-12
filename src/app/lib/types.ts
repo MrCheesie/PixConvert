@@ -63,6 +63,24 @@ export interface ToolDownloadEvent {
   total: number;
 }
 
+/** Progress of the background-model download (bytes). */
+export interface ModelProgressEvent {
+  received: number;
+  total: number;
+}
+
+/** Background-removal backends offered in Settings. */
+export type BgBackendId = 'auto' | 'vision' | 'model';
+
+export interface BgBackendStatus {
+  selected: BgBackendId;
+  effective: BgBackendId;
+  visionAvailable: boolean;
+  modelInstalled: boolean;
+  modelPath: string;
+  modelUrl: string;
+}
+
 /* ------------------------------------------------------------- edit ops ---- */
 
 export interface CropOp {

@@ -6,9 +6,12 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
   AudioEditOps,
   BatchResult,
+  BgBackendId,
+  BgBackendStatus,
   ImageEditOps,
   JobProgressEvent,
   MediaInfo,
+  ModelProgressEvent,
   ProgressEvent,
   ToolDownloadEvent,
   ToolStatus,
@@ -49,12 +52,26 @@ export const vectorizeImage = (inputPath: string, outputPath?: string) =>
 export const batchConvert = (inputs: string[], outputFormat: string, quality?: number) =>
   invoke<BatchResult[]>('batch_convert', { inputs, outputFormat, quality });
 
-/** Cuts the subject out with Apple Vision; macOS 14+ only. */
+/** Cuts the subject out with the selected backend (Vision or the U²-Net model). */
 export const removeBackground = (inputPath: string, outputFormat?: string) =>
   invoke<string>('remove_background', { inputPath, outputFormat });
 
 export const backgroundRemovalAvailable = () =>
   invoke<boolean>('background_removal_available');
+
+/** Which background backend is stored, and which one would run now. */
+export const bgBackendStatus = () => invoke<BgBackendStatus>('bg_backend_status');
+
+export const setBgBackend = (backend: BgBackendId) =>
+  invoke<string>('set_bg_backend', { backend });
+
+/** One-time download of `u2netp.onnx` into the app data directory. */
+export const downloadBgModel = () => invoke<string>('download_bg_model');
+
+export const onBgModelProgress = (
+  handler: (event: ModelProgressEvent) => void,
+): Promise<UnlistenFn> =>
+  listen<ModelProgressEvent>('pixconvert://bg-model', (e) => handler(e.payload));
 
 export const batchCompress = (
   inputs: string[],

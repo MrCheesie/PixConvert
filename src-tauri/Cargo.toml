@@ -37,6 +37,10 @@ icns = "0.5"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 tar = "0.4"
 flate2 = "1"
+# Pure-Rust ONNX runtime for the downloadable background-removal model
+# (commands/bg_model.rs). No C/C++ library, so Windows and Linux builds need
+# nothing extra.
+tract-onnx = "0.23"
 
 # --- Feature-gated native codecs (see agent/docs/image.md §exotic formats) ---
 # These are compiled only when the matching feature is enabled. The default

@@ -23,9 +23,12 @@ pub fn run() {
             image::vectorize_image,
             image::batch_convert,
             image::batch_compress,
-            // image (macOS Vision)
+            // background removal (Apple Vision on macOS, downloaded model elsewhere)
             bg::remove_background,
             bg::background_removal_available,
+            bg::bg_backend_status,
+            bg::set_bg_backend,
+            bg::download_bg_model,
             // video
             video::convert_video,
             video::compress_video,
@@ -61,8 +64,13 @@ pub fn run() {
         .expect("error while building tauri application");
 
     app.run(|app_handle, event| {
+        // `RunEvent::Opened` only exists on macOS and iOS; Windows/Linux hand
+        // paths over through argv (see setup above).
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         if let tauri::RunEvent::Opened { urls } = event {
             open_with::queue_and_emit(app_handle, open_with::paths_from_urls(&urls));
         }
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        let _ = (app_handle, event);
     });
 }

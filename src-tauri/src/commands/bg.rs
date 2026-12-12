@@ -1,18 +1,93 @@
-//! Background removal through Apple's Vision framework.
+//! Background removal with two interchangeable backends.
 //!
-//! `VNGenerateForegroundInstanceMaskRequest` (macOS 14+) segments the salient
-//! subjects in a photo; the platform layer turns that mask into an RGBA image
-//! with a transparent background. No model is shipped and no network is used —
-//! the framework is part of macOS, so the app binary does not grow.
+//! * `vision` — Apple's Vision framework (`VNGenerateForegroundInstanceMaskRequest`,
+//!   macOS 14+). No model, no network, part of the OS.
+//! * `model` — the downloadable U²-Net small ONNX model in `bg_model.rs`. Runs on
+//!   every OS with a pure-Rust runtime after a one-time 4.6 MB download.
 //!
-//! Every other OS gets a clear “macOS only” error instead of a hidden failure.
+//! `auto` (the default) uses Vision on macOS when it is available and falls back
+//! to the model everywhere else. The choice is stored in Settings (Cmd / Ctrl + ,).
 
 use std::path::PathBuf;
 
 use image::DynamicImage;
+use serde::Serialize;
 use tauri::{AppHandle, Runtime};
 
-use super::{normalize_format, output_path, validate_input, SUFFIX_REMOVE_BG};
+use super::{bg_model, normalize_format, output_path, settings, validate_input, SUFFIX_REMOVE_BG};
+
+/// Preference values accepted by [`set_bg_backend`].
+pub const BACKEND_AUTO: &str = "auto";
+pub const BACKEND_VISION: &str = "vision";
+pub const BACKEND_MODEL: &str = "model";
+
+/// Everything the Settings dialog needs to draw the background-removal section.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BgBackendStatus {
+    /// `auto`, `vision` or `model`.
+    pub selected: String,
+    /// The backend that will actually run right now.
+    pub effective: String,
+    /// True on macOS 14+.
+    pub vision_available: bool,
+    /// True when `u2netp.onnx` is on disk.
+    pub model_installed: bool,
+    /// Where the model lives (also used as the “not installed” hint).
+    pub model_path: String,
+    /// Upstream download URL, shown in the UI for transparency.
+    pub model_url: String,
+}
+
+/// Read the stored preference, defaulting to `auto`.
+fn selected_backend<R: Runtime>(app: &AppHandle<R>) -> String {
+    match settings::get_string(app, settings::BG_BACKEND_KEY).as_deref() {
+        Some(BACKEND_VISION) => BACKEND_VISION.to_string(),
+        Some(BACKEND_MODEL) => BACKEND_MODEL.to_string(),
+        _ => BACKEND_AUTO.to_string(),
+    }
+}
+
+/// Resolve `auto` to a concrete backend: Vision first on macOS.
+fn effective_backend<R: Runtime>(app: &AppHandle<R>) -> String {
+    match selected_backend(app).as_str() {
+        BACKEND_VISION => BACKEND_VISION.to_string(),
+        BACKEND_MODEL => BACKEND_MODEL.to_string(),
+        _ if supported() => BACKEND_VISION.to_string(),
+        _ => BACKEND_MODEL.to_string(),
+    }
+}
+
+#[tauri::command(async)]
+pub fn bg_backend_status<R: Runtime>(app: AppHandle<R>) -> Result<BgBackendStatus, String> {
+    let path = bg_model::model_path(&app)?;
+    Ok(BgBackendStatus {
+        selected: selected_backend(&app),
+        effective: effective_backend(&app),
+        vision_available: supported(),
+        model_installed: bg_model::installed(&path),
+        model_path: path.display().to_string(),
+        model_url: bg_model::MODEL_URL.to_string(),
+    })
+}
+
+#[tauri::command(async)]
+pub fn set_bg_backend<R: Runtime>(app: AppHandle<R>, backend: String) -> Result<String, String> {
+    let value = match backend.trim().to_ascii_lowercase().as_str() {
+        BACKEND_VISION => BACKEND_VISION,
+        BACKEND_MODEL => BACKEND_MODEL,
+        BACKEND_AUTO => BACKEND_AUTO,
+        other => return Err(format!("Unknown background backend: {}", other)),
+    };
+    settings::set_string(&app, settings::BG_BACKEND_KEY, value)?;
+    Ok(format!("Background backend set to {}", value))
+}
+
+#[tauri::command(async)]
+pub fn download_bg_model<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
+    let path = bg_model::model_path(&app)?;
+    bg_model::download(&app, &path)
+}
 
 /// Formats that cannot store the resulting alpha channel are promoted to PNG.
 fn alpha_format(requested: Option<String>, input: &std::path::Path) -> String {
@@ -43,13 +118,20 @@ pub fn remove_background<R: Runtime>(
     let input = PathBuf::from(&input_path);
     validate_input(&input)?;
 
-    let img = segment(&input)?;
+    let backend = effective_backend(&app);
+    let img = if backend == BACKEND_MODEL {
+        let model = bg_model::model_path(&app)?;
+        bg_model::segmented_image(&model, &input)?
+    } else {
+        segment_with_vision(&input)?
+    };
     let format = alpha_format(output_format, &input);
     let out = output_path(&input, SUFFIX_REMOVE_BG, &format)?;
     super::image::encode_any(&app, &img, &out, &format, None)?;
 
     Ok(format!(
-        "Background removed: {} ({} x {}, {} bytes)",
+        "Background removed with {}: {} ({} x {}, {} bytes)",
+        if backend == BACKEND_MODEL { "U²-Net model" } else { "Apple Vision" },
         out.display(),
         img.width(),
         img.height(),
@@ -69,20 +151,22 @@ pub fn supported() -> bool {
     }
 }
 
+/// Background removal is always possible: Vision on macOS, the downloadable
+/// model everywhere else.
 #[tauri::command(async)]
 pub fn background_removal_available() -> bool {
-    supported()
+    true
 }
 
 #[cfg(target_os = "macos")]
-fn segment(input: &std::path::Path) -> Result<DynamicImage, String> {
+fn segment_with_vision(input: &std::path::Path) -> Result<DynamicImage, String> {
     platform::segmented_image(input)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn segment(_input: &std::path::Path) -> Result<DynamicImage, String> {
+fn segment_with_vision(_input: &std::path::Path) -> Result<DynamicImage, String> {
     Err(
-        "Background removal uses Apple's Vision framework, so it only runs on macOS 14 or newer."
+        "Apple Vision only runs on macOS 14 or newer; pick the U²-Net model in Settings."
             .to_string(),
     )
 }

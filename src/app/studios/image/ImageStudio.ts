@@ -23,6 +23,7 @@ import { IMAGE_EXTENSIONS, IMAGE_FORMATS, VECTOR_FORMAT } from '../../lib/format
 import {
   backgroundRemovalAvailable,
   batchCompress,
+  bgBackendStatus,
   batchConvert,
   compressImage,
   convertImage,
@@ -244,12 +245,13 @@ export function createImageStudio(): Studio {
   /* ---------------------------------------------------- background cut --- */
   const bgButton = button('Remove background', () => void runRemoveBackground(), 'secondary');
   const bgStatus = statusLine();
+  const bgHint = h('p', { class: 'hint' }, [
+    'Cuts the subject out on-device and writes <stem>_nobg_by_alris.png with a transparent ',
+    'background. Choose the backend in Settings (Cmd / Ctrl + ,).',
+  ]);
   const bgField = h('fieldset', { class: 'fieldset', id: 'bgRemovalField', hidden: true }, [
     h('legend', {}, ['Background removal']),
-    h('p', { class: 'hint' }, [
-      'Cuts the subject out on-device with Apple Vision (macOS 14+) and writes ',
-      '<stem>_nobg_by_alris.png with a transparent background. No upload, no model download.',
-    ]),
+    bgHint,
     bgButton,
     bgStatus,
   ]);
@@ -257,6 +259,16 @@ export function createImageStudio(): Studio {
   void backgroundRemovalAvailable()
     .then((available) => {
       bgField.hidden = !available;
+      return bgBackendStatus();
+    })
+    .then((backend) => {
+      if (backend.effective === 'model' && !backend.modelInstalled) {
+        bgHint.textContent =
+          'The U²-Net model is not downloaded yet. Open Settings (Cmd / Ctrl + ,) to download it once.';
+      } else if (backend.effective === 'vision') {
+        bgHint.textContent =
+          'Cuts the subject out on-device with Apple Vision and writes <stem>_nobg_by_alris.png with a transparent background. No upload, no model download.';
+      }
     })
     .catch(() => {
       bgField.hidden = true;

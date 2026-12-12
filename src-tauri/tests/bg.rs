@@ -1,5 +1,5 @@
-//! Background removal (Apple Vision). The segmentation model only exists on
-//! macOS 14+, so these tests check the contract: no panics, same frame size,
+//! Background removal (Apple Vision on macOS, the downloadable U²-Net model
+//! elsewhere). These tests check the contract: no panics, same frame size,
 //! real transparency, and a clear message when there is nothing to cut out.
 
 use std::fs;
@@ -54,17 +54,16 @@ fn missing_input_is_reported() {
 }
 
 #[test]
-fn availability_matches_the_platform() {
-    let available = bg::background_removal_available();
-    if !cfg!(target_os = "macos") {
-        assert!(!available, "only macOS can run the Vision request");
-    }
+fn background_removal_is_available_everywhere() {
+    // The model backend can be downloaded on every OS, so the command always
+    // answers true; Settings picks the real backend.
+    assert!(bg::background_removal_available());
 }
 
 #[test]
 fn segmentation_produces_a_transparent_uncropped_png() {
-    if !bg::background_removal_available() {
-        eprintln!("skipping: Apple Vision foreground mask is not available here");
+    if !cfg!(target_os = "macos") {
+        eprintln!("skipping: needs Apple Vision or a downloaded model");
         return;
     }
 
@@ -112,6 +111,41 @@ fn segmentation_produces_a_transparent_uncropped_png() {
             error
         ),
     }
+}
+
+/// Manual check of the downloadable model backend:
+/// `PIXCONVERT_BG_MODEL=/path/u2netp.onnx cargo test --test bg -- --ignored`
+#[test]
+#[ignore = "needs PIXCONVERT_BG_MODEL pointing at u2netp.onnx"]
+fn model_backend_cuts_out_the_subject() {
+    let model = std::env::var("PIXCONVERT_BG_MODEL").expect("set PIXCONVERT_BG_MODEL");
+    let dir = work_dir("bg-model");
+    let png = dir.join("shape.png");
+    sample_png(&png);
+
+    let cut_out = pixconvert_lib::commands::bg_model::segmented_image(
+        std::path::Path::new(&model),
+        &png,
+    )
+    .expect("model segmentation")
+    .to_rgba8();
+
+    assert_eq!((cut_out.width(), cut_out.height()), (400, 300));
+    let total = (cut_out.width() * cut_out.height()) as usize;
+    let transparent = cut_out.pixels().filter(|p| p[3] < 10).count();
+    let opaque = cut_out.pixels().filter(|p| p[3] >= 250).count();
+    assert!(
+        transparent > total / 4,
+        "expected a transparent background, got {} of {} px",
+        transparent,
+        total
+    );
+    assert!(
+        opaque > total / 20,
+        "expected the subject to stay opaque, got {} of {} px",
+        opaque,
+        total
+    );
 }
 
 /// Manual end-to-end check against a real photo:
