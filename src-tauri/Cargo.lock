@@ -3700,7 +3700,7 @@ dependencies = [
 
 [[package]]
 name = "pixconvert"
-version = "0.2.2"
+version = "0.2.4"
 dependencies = [
  "ab_glyph",
  "flate2",

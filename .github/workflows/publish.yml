@@ -30,6 +30,34 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # tauri-action names the release `app-v<app version>`, taken from
+      # tauri.conf.json — not from the tag that triggered the run. If the version
+      # was not bumped, the build silently lands in the previous release. Fail
+      # here instead, before anything is built.
+      - name: check version matches the tag
+        shell: bash
+        run: |
+          app_version=$(sed -nE 's/.*"version": *"([^"]+)".*/\1/p' src-tauri/tauri.conf.json | head -1)
+          crate_version=$(sed -nE 's/^version = "([^"]+)"/\1/p' src-tauri/Cargo.toml | head -1)
+          pkg_version=$(sed -nE 's/.*"version": *"([^"]+)".*/\1/p' package.json | head -1)
+          frontend_version=$(sed -nE "s/.*APP_VERSION = '([^']+)'.*/\1/p" src/app/lib/version.ts | head -1)
+
+          for entry in "Cargo.toml:$crate_version" "package.json:$pkg_version" "version.ts:$frontend_version"; do
+            name=${entry%%:*}
+            value=${entry#*:}
+            if [ "$value" != "$app_version" ]; then
+              echo "::error::Version mismatch: $name has '$value' but tauri.conf.json has '$app_version'."
+              exit 1
+            fi
+          done
+
+          if [[ "$GITHUB_REF" == refs/tags/app-v* && "$GITHUB_REF_NAME" != "app-v$app_version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match app version $app_version. Push tag app-v$app_version instead."
+            exit 1
+          fi
+
+          echo "Version $app_version matches every file and the tag."
+
       - name: install dependencies (ubuntu only)
         if: matrix.platform == 'ubuntu-22.04' # must match the platform value above
         run: |

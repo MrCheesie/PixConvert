@@ -352,7 +352,7 @@ fn http_client() -> Result<reqwest::blocking::Client, String> {
     // Without timeouts a stalled connection hangs the request (and the window)
     // forever. 30 min total leaves room for a slow 20 MB download.
     reqwest::blocking::Client::builder()
-        .user_agent("PixConvert/0.2.2")
+        .user_agent("PixConvert/0.2.4")
         .connect_timeout(Duration::from_secs(20))
         .timeout(Duration::from_secs(30 * 60))
         .build()

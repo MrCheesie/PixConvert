@@ -1,6 +1,6 @@
 [package]
 name = "pixconvert"
-version = "0.2.2"
+version = "0.2.4"
 description = "PixConvert — local-first image, video, audio and document converter"
 authors = ["Alris Dhanwani"]
 edition = "2021"
